@@ -1,0 +1,148 @@
+name: repair
+run-name: "repair: ${{ inputs.reason || 'scheduled check' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: What changed in the shop
+        required: false
+        default: manual
+  schedule:
+    - cron: '*/30 * * * *'
+
+# One repair at a time. GitHub keeps at most one run waiting behind it.
+concurrency:
+  group: repair
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SHOP_URL: ${{ vars.SHOP_URL }}
+      AUTO_MERGE: ${{ vars.AUTO_MERGE }}
+      REASON: ${{ inputs.reason || 'scheduled check' }}
+      GH_TOKEN: ${{ github.token }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run the bot
+        id: bot1
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          mkdir -p tmp
+          npm run bot 2>&1 | tee tmp/bot-output.txt
+
+      - name: Close the open "bot-broken" issue
+        if: steps.bot1.outcome == 'success'
+        run: |
+          for n in $(gh issue list --label bot-broken --state open --json number --jq '.[].number'); do
+            gh issue close "$n" --comment "The bot works again. Run: $RUN_URL"
+          done
+
+      # A scheduled check on a shop that is already known to be unfixable
+      # would only burn tokens and spam the issue. Wait for a sabotage or a human.
+      - name: Decide whether to call the agent
+        id: gate
+        if: steps.bot1.outcome == 'failure'
+        run: |
+          open=$(gh issue list --label bot-broken --state open --json number --jq '.[0].number // empty')
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ -n "$open" ]; then
+            echo "Shop still broken (issue #$open). Skipping the agent on scheduled runs."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Snapshot the live page
+        if: steps.gate.outputs.go == 'true'
+        run: curl -fsS "$SHOP_URL" > tmp/page.html
+
+      - name: Ask the agent to fix the bot
+        if: steps.gate.outputs.go == 'true'
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          claude -p "$(cat scripts/repair-prompt.md)" \
+            --model claude-sonnet-5-5 \
+            --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "Bash(npm run bot)"
+
+      - name: Check the agent only touched bot/
+        if: steps.gate.outputs.go == 'true'
+        run: node scripts/check-diff-scope.mjs
+
+      - name: Re-run the bot
+        id: bot2
+        if: steps.gate.outputs.go == 'true'
+        continue-on-error: true
+        run: npm run bot
+
+      - name: Open a fix PR
+        if: steps.gate.outputs.go == 'true' && steps.bot2.outcome == 'success'
+        run: |
+          if git diff --quiet -- bot/; then
+            echo "The bot passes again without changes (the shop was probably reset)."
+            exit 0
+          fi
+          [ -s tmp/summary.md ] || echo "The agent updated the bot after: $REASON" > tmp/summary.md
+          printf '\n\n---\nRun: %s\n' "$RUN_URL" >> tmp/summary.md
+          gh label create bot-fix --color 2f6f4f --description "Bot fixed by the repair agent" --force
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          branch="fix/run-$GITHUB_RUN_ID"
+          git switch -c "$branch"
+          git add bot/
+          git commit -m "fix(bot): $REASON"
+          git push origin "$branch"
+          for n in $(gh pr list --label bot-fix --state open --json number --jq '.[].number'); do
+            gh pr close "$n" --comment "Superseded by a newer fix." --delete-branch
+          done
+          url=$(gh pr create --base main --head "$branch" --label bot-fix --title "fix(bot): $REASON" --body-file tmp/summary.md)
+          echo "Opened $url"
+          if [ "$AUTO_MERGE" = "true" ]; then
+            gh pr merge "$url" --squash --delete-branch
+          fi
+
+      - name: Report that the bot can't be fixed
+        if: steps.gate.outputs.go == 'true' && steps.bot2.outcome != 'success'
+        run: |
+          [ -s tmp/summary.md ] || echo "The agent could not fix the bot after: $REASON" > tmp/summary.md
+          printf '\n\n---\nRun: %s\n' "$RUN_URL" >> tmp/summary.md
+          gh label create bot-broken --color b23b2e --description "The repair agent could not fix the bot" --force
+          open=$(gh issue list --label bot-broken --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body-file tmp/summary.md
+          else
+            gh issue create --label bot-broken --title "Bot can't be fixed: $REASON" --body-file tmp/summary.md
+          fi
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repair-${{ github.run_id }}
+          path: |
+            test-results/
+            tmp/
+          if-no-files-found: ignore
