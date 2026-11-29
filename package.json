@@ -1,0 +1,30 @@
+{
+  "name": "self-healing-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A Playwright bot that an AI agent keeps alive while visitors sabotage the site",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "bot": "playwright test -c bot",
+    "dev": "wrangler dev -c site/wrangler.toml",
+    "deploy": "wrangler deploy -c site/wrangler.toml"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261129.1",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.169.1"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261127.1": true
+  }
+}
