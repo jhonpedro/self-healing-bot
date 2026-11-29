@@ -25,14 +25,17 @@ jobs:
   repair:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # No token at job level: only the steps that talk to GitHub get one,
+    # so nothing the agent writes or runs can use it.
     env:
       SHOP_URL: ${{ vars.SHOP_URL }}
       AUTO_MERGE: ${{ vars.AUTO_MERGE }}
       REASON: ${{ inputs.reason || 'scheduled check' }}
-      GH_TOKEN: ${{ github.token }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -50,32 +53,42 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p tmp
-          npm run bot 2>&1 | tee tmp/bot-output.txt
+          npx playwright test -c bot 2>&1 | tee tmp/bot-output.txt
 
       - name: Close the open "bot-broken" issue
         if: steps.bot1.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           for n in $(gh issue list --label bot-broken --state open --json number --jq '.[].number'); do
             gh issue close "$n" --comment "The bot works again. Run: $RUN_URL"
           done
 
-      # A scheduled check on a shop that is already known to be unfixable
-      # would only burn tokens and spam the issue. Wait for a sabotage or a human.
+      # On scheduled runs, don't call the agent again while a fix PR waits for
+      # review or the shop is already known to be unfixable. Wait for a
+      # sabotage, a merge or a human instead of burning tokens.
       - name: Decide whether to call the agent
         id: gate
         if: steps.bot1.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          open=$(gh issue list --label bot-broken --state open --json number --jq '.[0].number // empty')
-          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ -n "$open" ]; then
-            echo "Shop still broken (issue #$open). Skipping the agent on scheduled runs."
+          broken=$(gh issue list --label bot-broken --state open --json number --jq '.[0].number // empty')
+          pending=$(gh pr list --label bot-fix --state open --json number --jq '.[0].number // empty')
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ -n "$broken$pending" ]; then
             echo "go=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "go=true" >> "$GITHUB_OUTPUT"
+            echo "The bot is broken and already reported (issue: ${broken:-none}, fix PR: ${pending:-none}). Skipping the agent."
+            exit 1
           fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
 
-      - name: Snapshot the live page
+      - name: Prepare the agent's workspace
         if: steps.gate.outputs.go == 'true'
-        run: curl -fsS "$SHOP_URL" > tmp/page.html
+        run: |
+          curl -fsS "$SHOP_URL" > tmp/page.html
+          # The agent fixes the bot from what the page shows, not from the
+          # shop's source (which lists every possible sabotage).
+          rm -rf site docs
 
       - name: Ask the agent to fix the bot
         if: steps.gate.outputs.go == 'true'
@@ -88,18 +101,43 @@ jobs:
             --model claude-sonnet-5-5 \
             --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "Bash(npm run bot)"
 
-      - name: Check the agent only touched bot/
+      # Keep only the agent's change to bot/ and restore everything else from
+      # the commit, so the checks below and the re-run use code the agent
+      # could not touch. The checks themselves are read from the commit too.
+      - name: Keep only the bot change and check it
         if: steps.gate.outputs.go == 'true'
-        run: node scripts/check-diff-scope.mjs
+        run: |
+          git show HEAD:scripts/check-diff-scope.mjs > "$RUNNER_TEMP/check-diff-scope.mjs"
+          git show HEAD:scripts/check-bot-integrity.mjs > "$RUNNER_TEMP/check-bot-integrity.mjs"
+          scope_ok=true
+          node "$RUNNER_TEMP/check-diff-scope.mjs" 2> tmp/scope.txt || scope_ok=false
+
+          git add -N bot/
+          git diff --binary HEAD -- bot/ > "$RUNNER_TEMP/bot.patch"
+          git reset -q --hard HEAD
+          git clean -fdxq -e tmp/
+          rm -rf .git/hooks
+          git apply --allow-empty "$RUNNER_TEMP/bot.patch"
+          npm ci
+
+          reject() {
+            printf '\n\nThe agent'"'"'s change was rejected:\n\n```\n%s\n```\n' "$1" >> tmp/summary.md
+            git checkout -- bot/
+            git clean -fdq bot/
+          }
+          if [ "$scope_ok" = false ]; then reject "$(cat tmp/scope.txt)"; fi
+          if ! node "$RUNNER_TEMP/check-bot-integrity.mjs" 2> tmp/integrity.txt; then reject "$(cat tmp/integrity.txt)"; fi
 
       - name: Re-run the bot
         id: bot2
         if: steps.gate.outputs.go == 'true'
         continue-on-error: true
-        run: npm run bot
+        run: npx playwright test -c bot
 
       - name: Open a fix PR
         if: steps.gate.outputs.go == 'true' && steps.bot2.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if git diff --quiet -- bot/; then
             echo "The bot passes again without changes (the shop was probably reset)."
@@ -114,18 +152,21 @@ jobs:
           git switch -c "$branch"
           git add bot/
           git commit -m "fix(bot): $REASON"
-          git push origin "$branch"
-          for n in $(gh pr list --label bot-fix --state open --json number --jq '.[].number'); do
-            gh pr close "$n" --comment "Superseded by a newer fix." --delete-branch
-          done
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
           url=$(gh pr create --base main --head "$branch" --label bot-fix --title "fix(bot): $REASON" --body-file tmp/summary.md)
           echo "Opened $url"
+          new=${url##*/}
+          for n in $(gh pr list --label bot-fix --state open --json number --jq '.[].number'); do
+            [ "$n" = "$new" ] || gh pr close "$n" --comment "Superseded by #$new." --delete-branch
+          done
           if [ "$AUTO_MERGE" = "true" ]; then
             gh pr merge "$url" --squash --delete-branch
           fi
 
       - name: Report that the bot can't be fixed
         if: steps.gate.outputs.go == 'true' && steps.bot2.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           [ -s tmp/summary.md ] || echo "The agent could not fix the bot after: $REASON" > tmp/summary.md
           printf '\n\n---\nRun: %s\n' "$RUN_URL" >> tmp/summary.md
@@ -136,13 +177,13 @@ jobs:
           else
             gh issue create --label bot-broken --title "Bot can't be fixed: $REASON" --body-file tmp/summary.md
           fi
+          # The repair failed: show it as a failed run.
+          exit 1
 
-      - name: Upload evidence
+      - name: Upload the bot's trace
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: repair-${{ github.run_id }}
-          path: |
-            test-results/
-            tmp/
+          path: test-results/
           if-no-files-found: ignore

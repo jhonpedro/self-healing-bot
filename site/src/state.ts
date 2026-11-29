@@ -27,10 +27,10 @@ export const MAX_WRAPPERS = 3
 export const ID_WORDS = ['cta', 'primary', 'action-1', 'go', 'next-step', 'btn-x']
 export const CLASS_WORDS = ['btn-primary', 'cta-button', 'action', 'button-lg', 'x9']
 export const TEXT_SYNONYMS: Record<ButtonKey, string[]> = {
-  addToCart: ['Add to cart', 'Add to bag', 'Buy', 'Add item'],
-  viewCart: ['View cart', 'Open cart', 'Your bag', 'Cart'],
-  checkout: ['Checkout', 'Proceed to payment', 'Continue', 'Pay now'],
-  confirm: ['Confirm order', 'Place order', 'Complete purchase', 'Finish'],
+  addToCart: ['Add to cart', 'Add to bag', 'Buy', 'Add item', 'I want it', 'Grab it', 'Put in basket', 'Take one'],
+  viewCart: ['View cart', 'Open cart', 'Your bag', 'Cart', 'My basket', 'See my items', 'Review bag', 'Shopping list'],
+  checkout: ['Checkout', 'Proceed to payment', 'Continue', 'Pay now', 'Next', 'Go to payment', 'Settle up', 'Pay'],
+  confirm: ['Confirm order', 'Place order', 'Complete purchase', 'Finish', 'Done', "Yes, buy it", 'Submit order', 'Seal the deal'],
 }
 
 const button = (id: string, text: string): ButtonState => ({

@@ -12,7 +12,8 @@ export function outOfScope(paths, allowedPrefix = 'bot/') {
 function changedPaths() {
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).split('\0').filter(Boolean)
   return [
-    ...git('diff', '--name-only', '--no-renames', '-z', 'HEAD'),
+    // Deletions don't count: the workflow itself hides site/ and docs/ from the agent.
+    ...git('diff', '--name-only', '--no-renames', '--diff-filter=d', '-z', 'HEAD'),
     ...git('ls-files', '--others', '--exclude-standard', '-z'),
   ]
 }

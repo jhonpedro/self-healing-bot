@@ -40,6 +40,18 @@ describe('GET', () => {
   })
 })
 
+describe('GET /api/activity', () => {
+  it('serves repeated requests from memory instead of calling GitHub each time', async () => {
+    const fetchSpy = vi.fn(async (url: string) => Response.json(url.includes('/runs') ? { workflow_runs: [] } : []))
+    vi.stubGlobal('fetch', fetchSpy)
+    const env = makeEnv({ GITHUB_REPO: 'cache/test' })
+    await get(env, '/api/activity')
+    await get(env, '/api/activity')
+    await get(env, '/api/activity')
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('POST /api/sabotage', () => {
   it('applies a mutation and saves it without dispatching when the flag is off', async () => {
     const fetchSpy = vi.fn()

@@ -77,6 +77,15 @@ describe('applyMutation', () => {
   })
 })
 
+describe('TEXT_SYNONYMS', () => {
+  it('has at least 8 distinct wordings per button so the demo outlasts a few fixes', () => {
+    for (const key of BUTTON_KEYS) {
+      expect(new Set(TEXT_SYNONYMS[key]).size, key).toBeGreaterThanOrEqual(8)
+      expect(TEXT_SYNONYMS[key][0], key).toBe(DEFAULT_STATE.buttons[key].text)
+    }
+  })
+})
+
 describe('guards', () => {
   it('accept only known buttons and mutations', () => {
     expect(isButtonKey('checkout')).toBe(true)

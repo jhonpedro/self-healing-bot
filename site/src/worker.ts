@@ -1,4 +1,4 @@
-import { fetchActivity, triggerRepair, type Env } from './github'
+import { fetchActivity, triggerRepair, type ActivityItem, type Env } from './github'
 import { renderPage } from './render'
 import { DEFAULT_STATE, NoOpMutationError, applyMutation, isButtonKey, isMutation, type ShopState } from './state'
 
@@ -36,16 +36,18 @@ async function saveAndDispatch(env: Env, state: ShopState): Promise<Response> {
   return Response.json({ state, dispatched })
 }
 
+// Per-isolate memory cache. The Cache API is a no-op on *.workers.dev, and without
+// a cache every open tab would spend the GitHub token's rate limit.
+const activityCache = new Map<string, { at: number; items: ActivityItem[] }>()
+
 async function activity(env: Env): Promise<Response> {
-  const cache = typeof caches !== 'undefined' ? caches.default : undefined
-  const key = new Request(`https://cache.internal/activity/${env.GITHUB_REPO}`)
-  const hit = await cache?.match(key)
-  if (hit) return hit
-  const res = Response.json(await fetchActivity(env), {
-    headers: { 'Cache-Control': `public, max-age=${ACTIVITY_TTL_SECONDS}` },
-  })
-  await cache?.put(key, res.clone())
-  return res
+  const hit = activityCache.get(env.GITHUB_REPO)
+  let items = hit && Date.now() - hit.at < ACTIVITY_TTL_SECONDS * 1000 ? hit.items : undefined
+  if (!items) {
+    items = await fetchActivity(env)
+    activityCache.set(env.GITHUB_REPO, { at: Date.now(), items })
+  }
+  return Response.json(items, { headers: { 'Cache-Control': `public, max-age=${ACTIVITY_TTL_SECONDS}` } })
 }
 
 export default {
