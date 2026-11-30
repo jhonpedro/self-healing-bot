@@ -11,7 +11,6 @@ on:
   schedule:
     - cron: '*/30 * * * *'
 
-# One repair at a time. GitHub keeps at most one run waiting behind it.
 concurrency:
   group: repair
   cancel-in-progress: false
@@ -25,8 +24,6 @@ jobs:
   repair:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # No token at job level: only the steps that talk to GitHub get one,
-    # so nothing the agent writes or runs can use it.
     env:
       SHOP_URL: ${{ vars.SHOP_URL }}
       AUTO_MERGE: ${{ vars.AUTO_MERGE }}
@@ -64,9 +61,6 @@ jobs:
             gh issue close "$n" --comment "The bot works again. Run: $RUN_URL"
           done
 
-      # On scheduled runs, don't call the agent again while a fix PR waits for
-      # review or the shop is already known to be unfixable. Wait for a
-      # sabotage, a merge or a human instead of burning tokens.
       - name: Decide whether to call the agent
         id: gate
         if: steps.bot1.outcome == 'failure'
@@ -86,8 +80,6 @@ jobs:
         if: steps.gate.outputs.go == 'true'
         run: |
           curl -fsS "$SHOP_URL" > tmp/page.html
-          # The agent fixes the bot from what the page shows, not from the
-          # shop's source (which lists every possible sabotage).
           rm -rf site docs
 
       - name: Ask the agent to fix the bot
@@ -101,9 +93,6 @@ jobs:
             --model claude-sonnet-5-5 \
             --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "Bash(npm run bot)"
 
-      # Keep only the agent's change to bot/ and restore everything else from
-      # the commit, so the checks below and the re-run use code the agent
-      # could not touch. The checks themselves are read from the commit too.
       - name: Keep only the bot change and check it
         if: steps.gate.outputs.go == 'true'
         run: |
@@ -177,7 +166,6 @@ jobs:
           else
             gh issue create --label bot-broken --title "Bot can't be fixed: $REASON" --body-file tmp/summary.md
           fi
-          # The repair failed: show it as a failed run.
           exit 1
 
       - name: Upload the bot's trace

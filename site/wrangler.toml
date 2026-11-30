@@ -4,10 +4,8 @@ compatibility_date = "2026-11-29"
 
 [[kv_namespaces]]
 binding = "SHOP"
-# Filled in after `wrangler kv namespace create SHOP`. Local dev works without it.
-id = "00000000000000000000000000000000"
+id = "d2a853e17f404914ba6228562e1fabc1"
 
 [vars]
 GITHUB_REPO = "jhonpedro/self-healing-bot"
 GITHUB_DISPATCH_ENABLED = "false"
-# GITHUB_TOKEN is a secret: `wrangler secret put GITHUB_TOKEN -c site/wrangler.toml`

@@ -2,7 +2,6 @@ import { BUTTON_KEYS, MUTATIONS, type ButtonKey, type ButtonState, type ShopStat
 
 export interface RenderOptions {
   repo: string
-  /** Random token per rendered button. Changes on every request so the bot can't rely on it. */
   nonce: () => string
 }
 
@@ -34,10 +33,6 @@ const product = (banner: string) => `${banner}<div class="item">
   </div>
 </div>`
 
-/**
- * What the shop window shows: the start, then one screen after each step.
- * Copy here must not reuse button wordings, or a bot that finds buttons by text would hit it.
- */
 export const SCREENS: { title: string; path: string; html: string }[] = [
   { title: 'Classic T-shirt', path: '/classic-tee', html: product('') },
   { title: 'Classic T-shirt', path: '/classic-tee?qty=1', html: product('<div class="banner">✓ Classic T-shirt × 1 saved</div>') },
@@ -65,7 +60,6 @@ export const SCREENS: { title: string; path: string; html: string }[] = [
   },
 ]
 
-/** Status line after steps 1 to 3. The last step always shows "Order #<n> confirmed". */
 export const STEP_MESSAGES = ['Step 1 of 4 ✓', 'Step 2 of 4 ✓', 'Step 3 of 4 ✓']
 
 export function renderPage(state: ShopState, opts: RenderOptions): string {
@@ -103,7 +97,6 @@ export function renderPage(state: ShopState, opts: RenderOptions): string {
   .side { display: grid; gap: 20px; }
   section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 
-  /* Browser window around the shop. Decorative only. */
   .window { border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: var(--chrome); box-shadow: 0 12px 32px rgb(0 0 0 / .12); }
   .tabs { display: flex; align-items: flex-end; gap: 10px; padding: 8px 10px 0; }
   .dots { display: flex; gap: 6px; padding: 0 4px 12px; }
@@ -116,7 +109,6 @@ export function renderPage(state: ShopState, opts: RenderOptions): string {
   .url { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; background: var(--chrome-field); font-size: 13px; color: var(--ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .url .host { color: var(--muted); }
 
-  /* The shop page itself: always light, like a real store. */
   .page { color-scheme: light; background: #fffdf8; color: #22201c; min-height: 380px; }
   .store-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 24px; border-bottom: 1px solid #eee8dc; }
   .logo { font-weight: 800; letter-spacing: -.02em; font-size: 18px; }
@@ -252,7 +244,6 @@ export function renderPage(state: ShopState, opts: RenderOptions): string {
     progress = progress < 3 ? progress + 1 : 0;
     showButton();
   });
-  // Only the button for the current step is on screen, like a real flow.
   function showButton() {
     for (const el of document.querySelectorAll('#toolbar [data-n]')) el.classList.toggle('now', STEPS[el.dataset.n] === progress);
   }

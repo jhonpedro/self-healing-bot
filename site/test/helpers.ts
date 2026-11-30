@@ -1,6 +1,5 @@
 import type { Env } from '../src/github'
 
-/** In-memory stand-in for the KV binding: only get/put are used. */
 export function fakeKV(): KVNamespace & { store: Map<string, string> } {
   const store = new Map<string, string>()
   return {

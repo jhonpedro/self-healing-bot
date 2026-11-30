@@ -1,10 +1,7 @@
 export interface Env {
   SHOP: KVNamespace
-  /** "owner/name" */
   GITHUB_REPO: string
-  /** "true" to let sabotage trigger the repair workflow. */
   GITHUB_DISPATCH_ENABLED: string
-  /** Fine-grained token for this repo: Actions read/write (dispatch, runs) and Issues read (activity feed). */
   GITHUB_TOKEN?: string
 }
 
@@ -26,7 +23,6 @@ function headers(env: Env): Record<string, string> {
   }
 }
 
-/** Starts the repair workflow. Returns whether GitHub accepted it. Never throws. */
 export async function triggerRepair(env: Env, reason: string): Promise<boolean> {
   if (env.GITHUB_DISPATCH_ENABLED !== 'true' || !env.GITHUB_TOKEN) return false
   try {
@@ -44,7 +40,6 @@ export async function triggerRepair(env: Env, reason: string): Promise<boolean> 
 interface RunJson { display_title: string; status: string; conclusion: string | null; html_url: string; created_at: string }
 interface IssueJson { title: string; state: string; html_url: string; created_at: string; pull_request?: unknown; user?: { login: string } }
 
-/** Only the workflow's own PRs and issues are shown: anyone can open an issue on a public repo. */
 const WORKFLOW_AUTHOR = 'github-actions[bot]'
 
 async function getJson<T>(env: Env, path: string): Promise<T> {
@@ -53,7 +48,6 @@ async function getJson<T>(env: Env, path: string): Promise<T> {
   return res.json() as Promise<T>
 }
 
-/** Latest repair runs, PRs and issues, newest first. Empty on any error. */
 export async function fetchActivity(env: Env): Promise<ActivityItem[]> {
   try {
     const [runs, issues] = await Promise.all([

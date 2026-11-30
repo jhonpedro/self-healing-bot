@@ -1,7 +1,3 @@
-// Fails the repair run if the agent "fixed" the bot by cheating instead of
-// finding the buttons: faking the page, skipping steps, weakening the check,
-// or using selectors that dodge every sabotage and kill the demo.
-// Usage: node scripts/check-bot-integrity.mjs
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -21,7 +17,6 @@ const FORBIDDEN = [
   [/toolbar/, 'selects through the toolbar container instead of finding the button'],
 ]
 
-/** @param {{ path: string, source: string }[]} files */
 export function findViolations(files) {
   const violations = []
   for (const { path: p, source } of files) {

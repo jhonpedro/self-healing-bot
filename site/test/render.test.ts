@@ -7,7 +7,6 @@ let counter = 0
 const nonce = () => `n${++counter}`
 const render = (s: ShopState) => renderPage(s, { repo: REPO, nonce })
 
-/** The shop toolbar only, so the sabotage panel's <option>s don't interfere. */
 const toolbar = (html: string) => html.slice(html.indexOf('id="toolbar"'), html.indexOf('id="status"'))
 
 describe('renderPage', () => {
@@ -77,7 +76,6 @@ describe('renderPage', () => {
 })
 
 describe('shop screens', () => {
-  // Words a repaired bot may search for with getByText; screen copy must not collide with them.
   const BUTTON_WORDS = /\b(add|cart|bag|basket|buy|item|items|checkout|pay|payment|confirm|order|purchase|finish|submit|continue|proceed|next|done)\b/i
   const text = (html: string) => html.replace(/<[^>]*>/g, ' ')
 

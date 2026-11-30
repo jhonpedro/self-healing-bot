@@ -36,8 +36,6 @@ async function saveAndDispatch(env: Env, state: ShopState): Promise<Response> {
   return Response.json({ state, dispatched })
 }
 
-// Per-isolate memory cache. The Cache API is a no-op on *.workers.dev, and without
-// a cache every open tab would spend the GitHub token's rate limit.
 const activityCache = new Map<string, { at: number; items: ActivityItem[] }>()
 
 async function activity(env: Env): Promise<Response> {

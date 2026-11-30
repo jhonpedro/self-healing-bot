@@ -49,7 +49,6 @@ export const DEFAULT_STATE: ShopState = {
   lastChange: null,
 }
 
-/** Thrown when a mutation would leave the shop unchanged. */
 export class NoOpMutationError extends Error {}
 
 export const isButtonKey = (x: unknown): x is ButtonKey => (BUTTON_KEYS as readonly unknown[]).includes(x)
@@ -60,7 +59,6 @@ function pickDifferent<T>(options: readonly T[], current: T, rand: () => number)
   return candidates[Math.min(Math.floor(rand() * candidates.length), candidates.length - 1)]
 }
 
-/** Returns a new state with one sabotage applied. Never mutates `state`. */
 export function applyMutation(
   state: ShopState,
   key: ButtonKey,
