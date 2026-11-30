@@ -30,7 +30,8 @@ scripts/repair-prompt.md)"` with the same `--allowedTools` as in
 | Path | What it is |
 |---|---|
 | `site/src/state.ts` | The shop state, the sabotage menu and `applyMutation` |
-| `site/src/render.ts` | The HTML page: shop window, screens, sabotage and activity panels |
+| `site/src/render.ts` | The HTML page: header, shop window, screens, health, sabotage and activity panels |
+| `site/src/health.ts` | Pure functions the page inlines: bot health from the latest run, and the activity filter |
 | `site/src/github.ts` | Workflow dispatch and the activity feed |
 | `site/src/worker.ts` | Routes and the activity cache |
 | `site/test/` | Unit tests for the above, with a fake KV in `helpers.ts` |

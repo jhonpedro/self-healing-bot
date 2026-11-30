@@ -1,8 +1,10 @@
+import { botHealth, sinceOpened } from './health'
 import { BUTTON_KEYS, MUTATIONS, type ButtonKey, type ButtonState, type ShopState } from './state'
 
 export interface RenderOptions {
   repo: string
   nonce: () => string
+  now?: number
 }
 
 const escape = (s: string) =>
@@ -74,6 +76,7 @@ export function renderPage(state: ShopState, opts: RenderOptions): string {
     .join('\n      ')
   const workflowUrl = `https://github.com/${opts.repo}/actions/workflows/repair.yml`
   const lastChange = state.lastChange ? escape(state.lastChange) : 'nothing yet'
+  const now = opts.now ?? Date.now()
 
   return `<!doctype html>
 <html lang="en">
@@ -157,13 +160,36 @@ export function renderPage(state: ShopState, opts: RenderOptions): string {
   #activity li { font-size: 14px; }
   #activity .kind { display: inline-block; min-width: 44px; color: var(--muted); font-size: 12px; text-transform: uppercase; }
   a { color: var(--accent); }
+
+  .steps { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); counter-reset: s; }
+  @media (min-width: 700px) { .steps { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .steps li { counter-increment: s; display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); font-size: 13.5px; }
+  .steps li::before { content: counter(s); flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 700; }
+
+  #health { display: flex; gap: 12px; align-items: flex-start; }
+  #health .dot { flex: none; width: 14px; height: 14px; margin-top: 4px; border-radius: 50%; background: var(--muted); }
+  #health[data-level="ok"] .dot { background: #2f9e5f; box-shadow: 0 0 0 4px rgb(47 158 95 / .18); }
+  #health[data-level="bad"] .dot { background: var(--danger); box-shadow: 0 0 0 4px rgb(178 59 46 / .18); }
+  #health[data-level="busy"] .dot { background: #e0a526; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 7px rgb(224 165 38 / .2); } }
+  #health-label { font-weight: 700; font-size: 16px; }
+  #health-detail { color: var(--muted); font-size: 13px; }
+
+  button[disabled] { opacity: .75; cursor: progress; }
+  .spin { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: rot .7s linear infinite; }
+  @keyframes rot { to { transform: rotate(360deg); } }
 </style>
 </head>
 <body>
 <main>
   <header>
     <h1>Self-healing bot</h1>
-    <p class="muted">A Playwright bot clicks through the four steps in the shop window. Break the shop and watch an AI agent fix the bot and open a pull request.</p>
+    <p class="muted">A Playwright bot walks through the four steps of the little shop below, again and again. Your job is to break it.</p>
+    <ol class="steps">
+      <li><span><strong>Break the shop.</strong> Pick a step and a change in the sabotage menu: new id, new wording, new tag, extra wrappers, or remove it.</span></li>
+      <li><span><strong>The bot fails.</strong> An AI agent on GitHub Actions reads the page, rewrites the bot and opens a pull request.</span></li>
+      <li><span><strong>Watch it heal.</strong> Bot health and activity update live. Open a run to follow the logs.</span></li>
+    </ol>
   </header>
 
   <div class="window">
@@ -195,18 +221,23 @@ export function renderPage(state: ShopState, opts: RenderOptions): string {
 
   <div class="side">
   <section>
+    <h2>Bot health</h2>
+    <div id="health" data-level="unknown"><span class="dot"></span><div><div id="health-label">Checking…</div><div id="health-detail"></div><a id="health-link" href="${escape(workflowUrl)}" target="_blank" rel="noopener" class="muted">Open the run</a></div></div>
+  </section>
+
+  <section>
     <h2>Sabotage</h2>
     <form id="sabotage">
       <select name="button" aria-label="Button">${options(BUTTON_KEYS)}</select>
       <select name="mutation" aria-label="Change">${options(MUTATIONS)}</select>
-      <button class="break" type="submit">Break it</button>
+      <button class="break" type="submit" id="break">Break it</button>
       <button type="button" id="reset">Reset shop</button>
     </form>
     <p class="muted" id="sabotage-msg">Last change (v${state.version}): ${lastChange}</p>
   </section>
 
   <section>
-    <h2>Recent activity</h2>
+    <h2>Activity since you opened this page</h2>
     <ul id="activity"><li class="muted">Loading…</li></ul>
     <p class="muted">Live logs: <a href="${escape(workflowUrl)}" target="_blank" rel="noopener">repair workflow on GitHub Actions</a></p>
   </section>
@@ -251,25 +282,62 @@ export function renderPage(state: ShopState, opts: RenderOptions): string {
   showButton();
 
   const msg = document.getElementById('sabotage-msg');
-  async function post(path, body) {
-    const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
-    if (res.ok) return location.reload();
-    msg.textContent = res.status === 409 ? 'That change would do nothing. Try another one.' : 'Request failed (' + res.status + ').';
+  const breakBtn = document.getElementById('break');
+  const resetBtn = document.getElementById('reset');
+  function store(key, value) { try { sessionStorage.setItem(key, value); } catch {} }
+  function recall(key) { try { return sessionStorage.getItem(key); } catch { return null; } }
+  async function post(path, body, btn, busyText) {
+    const idle = btn.textContent;
+    breakBtn.disabled = resetBtn.disabled = true;
+    btn.innerHTML = '<span class="spin"></span>' + busyText;
+    try {
+      const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+      if (res.ok) {
+        const data = await res.json();
+        store('changedAt', String(data.at));
+        store('dispatched', String(data.dispatched));
+        return location.reload();
+      }
+      msg.textContent = res.status === 409 ? 'That change would do nothing. Try another one.' : 'Request failed (' + res.status + ').';
+    } catch {
+      msg.textContent = 'Network error. Try again.';
+    }
+    btn.textContent = idle;
+    breakBtn.disabled = resetBtn.disabled = false;
   }
   document.getElementById('sabotage').addEventListener('submit', (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
-    post('/api/sabotage', { button: f.get('button'), mutation: f.get('mutation') });
+    post('/api/sabotage', { button: f.get('button'), mutation: f.get('mutation') }, breakBtn, 'Breaking…');
   });
-  document.getElementById('reset').addEventListener('click', () => post('/api/reset'));
+  resetBtn.addEventListener('click', () => post('/api/reset', null, resetBtn, 'Resetting…'));
 
+  const __name = (f) => f;
+  const botHealth = ${botHealth.toString()};
+  const sinceOpened = ${sinceOpened.toString()};
+  const OPENED_AT = ${now};
+  const openedAt = Number(recall('openedAt')) || OPENED_AT;
+  store('openedAt', String(openedAt));
   const list = document.getElementById('activity');
+  const health = document.getElementById('health');
+  function showHealth(items) {
+    const changedAt = Number(recall('changedAt')) || null;
+    const dispatched = recall('dispatched');
+    const h = botHealth(items, changedAt, dispatched === null ? null : dispatched === 'true');
+    health.dataset.level = h.level;
+    document.getElementById('health-label').textContent = h.label;
+    document.getElementById('health-detail').textContent = h.detail;
+    const link = document.getElementById('health-link');
+    if (h.url) link.href = h.url;
+  }
   async function refresh() {
     try {
-      const items = await (await fetch('/api/activity')).json();
+      const all = await (await fetch('/api/activity')).json();
+      showHealth(all);
+      const items = sinceOpened(all, openedAt);
       list.replaceChildren(...(items.length ? items : [null]).map((it) => {
         const li = document.createElement('li');
-        if (!it) { li.className = 'muted'; li.textContent = 'Nothing yet.'; return li; }
+        if (!it) { li.className = 'muted'; li.textContent = 'Nothing since you arrived. Break something!'; return li; }
         const kind = document.createElement('span'); kind.className = 'kind'; kind.textContent = it.kind;
         const a = document.createElement('a'); a.href = it.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = it.title;
         li.append(kind, a, ' · ' + it.status + ' · ' + new Date(it.at).toLocaleTimeString());

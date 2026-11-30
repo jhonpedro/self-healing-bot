@@ -92,6 +92,22 @@ describe('shop screens', () => {
     for (const m of STEP_MESSAGES) expect(m).not.toMatch(BUTTON_WORDS)
   })
 
+  it('explains the demo at the top without button wordings', () => {
+    const html = render(DEFAULT_STATE)
+    const header = text(html.slice(html.indexOf('<header>'), html.indexOf('</header>')))
+    expect(header).toMatch(/Break the shop/)
+    expect(header).not.toMatch(BUTTON_WORDS)
+  })
+
+  it('has a bot health card next to the shop', () => {
+    expect(render(DEFAULT_STATE)).toContain('id="health"')
+  })
+
+  it('stamps the server time so the activity feed starts when the page opens', () => {
+    const html = renderPage(DEFAULT_STATE, { repo: REPO, nonce, now: 1234 })
+    expect(html).toContain('const OPENED_AT = 1234;')
+  })
+
   it('renders the first screen and ships the others to the page', () => {
     const html = render(DEFAULT_STATE)
     expect(html).toContain(SCREENS[0].html)

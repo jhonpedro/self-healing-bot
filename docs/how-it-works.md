@@ -27,12 +27,27 @@ JSON document in Workers KV, under the key `shop-state` (`site/src/state.ts`):
 
 ### The page (`site/src/render.ts`)
 
-The page has two halves:
+The page has three parts:
 
+- **A header** with three short steps that explain the demo.
 - **The shop window**, styled like a browser tab with a title, an address bar
   and a store page. The tab and the address bar are decoration only
   (`aria-hidden`).
-- **The control panels**: sabotage and recent activity.
+- **The side panels**:
+  - **Bot health**: one status, worked out from the latest repair run in
+    `site/src/health.ts`: working, broken, repairing, or waiting for a
+    run. After you sabotage or reset the shop, the card shows "Starting a
+    repair run…" until a run newer than your change appears. If dispatch is
+    off, it says the 30 minute check will catch the change instead.
+  - **Sabotage**: the menu. "Break it" and "Reset shop" show a spinner and
+    stay disabled until the request finishes, so one click is one change.
+  - **Activity since you opened this page**: runs, PRs and issues newer than
+    the moment you opened the page in this tab. The page carries the
+    server's time, so your computer's clock doesn't matter. The time is kept
+    in `sessionStorage`, so it survives the reload after a sabotage.
+
+`botHealth` and `sinceOpened` are plain functions with unit tests. The page
+inlines their source, so the browser runs exactly the tested code.
 
 The purchase has five screens: product, product with the T-shirt saved,
 "Selected", "Shipping and card", and "Thank you!". Only the button for the
@@ -77,7 +92,7 @@ default state.
 | `GET /` | The page |
 | `GET /api/state` | The current state as JSON |
 | `GET /api/activity` | The latest repair runs, plus the PRs and issues opened by the workflow. Cached in memory for 10 seconds per isolate. |
-| `POST /api/sabotage` | Body `{"button": "...", "mutation": "..."}` with exactly those two keys. 400 if invalid, 409 if it would change nothing. |
+| `POST /api/sabotage` | Body `{"button": "...", "mutation": "..."}` with exactly those two keys. 400 if invalid, 409 if it would change nothing. Returns `{ state, dispatched, at }`, where `at` is the server time of the change. |
 | `POST /api/reset` | Back to the default shop |
 
 After every sabotage and every reset, the Worker calls the GitHub API to
@@ -113,7 +128,9 @@ The bot on `main` is the production bot. Merging a fix PR is the deploy.
 - By hand, from the Actions tab or with `gh workflow run repair.yml`.
 
 Only one repair runs at a time (concurrency group `repair`). GitHub keeps
-at most one more run waiting behind it.
+at most one more run waiting behind it. Every run checks out the latest
+`main`, not the commit it was triggered on. A run that waited behind
+another one therefore starts from the bot the previous run just merged.
 
 ### Steps
 

@@ -32,8 +32,9 @@ async function readSabotage(req: Request) {
 
 async function saveAndDispatch(env: Env, state: ShopState): Promise<Response> {
   await save(env, state)
+  const at = Date.now()
   const dispatched = await triggerRepair(env, state.lastChange ?? 'sabotage')
-  return Response.json({ state, dispatched })
+  return Response.json({ state, dispatched, at })
 }
 
 const activityCache = new Map<string, { at: number; items: ActivityItem[] }>()

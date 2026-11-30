@@ -66,6 +66,15 @@ describe('POST /api/sabotage', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
+  it('returns the server time of the change', async () => {
+    vi.stubGlobal('fetch', vi.fn())
+    const before = Date.now()
+    const res = await post(makeEnv(), '/api/sabotage', { button: 'checkout', mutation: 'wrap' })
+    const { at } = (await res.json()) as { at: number }
+    expect(at).toBeGreaterThanOrEqual(before)
+    expect(at).toBeLessThanOrEqual(Date.now())
+  })
+
   it.each([
     ['unknown button', { button: 'x', mutation: 'wrap' }],
     ['unknown mutation', { button: 'checkout', mutation: 'x' }],
