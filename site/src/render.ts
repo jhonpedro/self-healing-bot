@@ -74,7 +74,7 @@ export function renderPage(state: ShopState, opts: RenderOptions): string {
       return renderButton(state.buttons[key], n)
     })
     .join('\n      ')
-  const workflowUrl = `https://github.com/${opts.repo}/actions/workflows/repair.yml`
+  const workflowUrl = `https://github.com/${opts.repo}/actions`
   const lastChange = state.lastChange ? escape(state.lastChange) : 'nothing yet'
   const now = opts.now ?? Date.now()
 
@@ -174,6 +174,14 @@ export function renderPage(state: ShopState, opts: RenderOptions): string {
   @keyframes pulse { 50% { box-shadow: 0 0 0 7px rgb(224 165 38 / .2); } }
   #health-label { font-weight: 700; font-size: 16px; }
   #health-detail { color: var(--muted); font-size: 13px; }
+  #checks { list-style: none; margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line); display: grid; gap: 12px; }
+  #checks li { display: flex; gap: 12px; align-items: flex-start; font-size: 13px; }
+  #checks .shot { flex: none; width: 112px; aspect-ratio: 16 / 10; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); background: var(--bg); }
+  #checks .shot img { width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
+  #checks .verdict { font-weight: 700; }
+  #checks .ok .verdict { color: #2f9e5f; }
+  #checks .bad .verdict { color: var(--danger); }
+  #checks .err { display: block; margin-top: 2px; }
 
   button[disabled] { opacity: .75; cursor: progress; }
   .spin { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: rot .7s linear infinite; }
@@ -188,7 +196,7 @@ export function renderPage(state: ShopState, opts: RenderOptions): string {
     <ol class="steps">
       <li><span><strong>Break the shop.</strong> Pick a step and a change in the sabotage menu: new id, new wording, new tag, extra wrappers, or remove it.</span></li>
       <li><span><strong>The bot fails.</strong> An AI agent on GitHub Actions reads the page, rewrites the bot and opens a pull request.</span></li>
-      <li><span><strong>Watch it heal.</strong> Bot health and activity update live. Open a run to follow the logs.</span></li>
+      <li><span><strong>Watch it heal.</strong> A health check runs the bot and shows what failed, with its screenshot. Open a run to follow the logs.</span></li>
     </ol>
   </header>
 
@@ -223,6 +231,7 @@ export function renderPage(state: ShopState, opts: RenderOptions): string {
   <section>
     <h2>Bot health</h2>
     <div id="health" data-level="unknown"><span class="dot"></span><div><div id="health-label">Checking…</div><div id="health-detail"></div><a id="health-link" href="${escape(workflowUrl)}" target="_blank" rel="noopener" class="muted">Open the run</a></div></div>
+    <ul id="checks"><li class="muted">No checks since you arrived.</li></ul>
   </section>
 
   <section>
@@ -239,7 +248,7 @@ export function renderPage(state: ShopState, opts: RenderOptions): string {
   <section>
     <h2>Activity since you opened this page</h2>
     <ul id="activity"><li class="muted">Loading…</li></ul>
-    <p class="muted">Live logs: <a href="${escape(workflowUrl)}" target="_blank" rel="noopener">repair workflow on GitHub Actions</a></p>
+    <p class="muted">Live logs: <a href="${escape(workflowUrl)}" target="_blank" rel="noopener">all runs on GitHub Actions</a></p>
   </section>
   </div>
 </main>
@@ -320,10 +329,39 @@ export function renderPage(state: ShopState, opts: RenderOptions): string {
   store('openedAt', String(openedAt));
   const list = document.getElementById('activity');
   const health = document.getElementById('health');
-  function showHealth(items) {
+  const checksList = document.getElementById('checks');
+  function showChecks(checks) {
+    const mine = sinceOpened(checks, openedAt);
+    checksList.replaceChildren(...(mine.length ? mine : [null]).map((c) => {
+      const li = document.createElement('li');
+      if (!c) { li.className = 'muted'; li.textContent = 'No checks since you arrived.'; return li; }
+      li.className = c.ok ? 'ok' : 'bad';
+      const shot = document.createElement(c.shot ? 'a' : 'span');
+      shot.className = 'shot';
+      if (c.shot) {
+        shot.href = c.shot; shot.target = '_blank'; shot.rel = 'noopener';
+        const img = document.createElement('img'); img.src = c.shot; img.loading = 'lazy'; img.alt = 'Screenshot taken by the bot';
+        shot.append(img);
+      }
+      const body = document.createElement('div');
+      const verdict = document.createElement('span'); verdict.className = 'verdict';
+      verdict.textContent = (c.ok ? '✓ Passed' : '✗ Failed');
+      const when = ' · ' + (c.kind === 'repair' ? 'after the repair' : 'health check') + ' · ' + new Date(c.at).toLocaleTimeString() + ' · ';
+      const logs = document.createElement('a'); logs.href = c.runUrl; logs.target = '_blank'; logs.rel = 'noopener'; logs.textContent = 'logs';
+      body.append(verdict, when, logs);
+      if (c.error) {
+        const err = document.createElement('span'); err.className = 'err'; err.textContent = c.error;
+        if (c.detail) err.title = c.detail;
+        body.append(err);
+      }
+      li.append(shot, body);
+      return li;
+    }));
+  }
+  function showHealth(items, checks) {
     const changedAt = Number(recall('changedAt')) || null;
     const dispatched = recall('dispatched');
-    const h = botHealth(items, changedAt, dispatched === null ? null : dispatched === 'true');
+    const h = botHealth(items, checks, changedAt, dispatched === null ? null : dispatched === 'true');
     health.dataset.level = h.level;
     document.getElementById('health-label').textContent = h.label;
     document.getElementById('health-detail').textContent = h.detail;
@@ -332,8 +370,9 @@ export function renderPage(state: ShopState, opts: RenderOptions): string {
   }
   async function refresh() {
     try {
-      const all = await (await fetch('/api/activity')).json();
-      showHealth(all);
+      const [all, checks] = await Promise.all([fetch('/api/activity').then((r) => r.json()), fetch('/api/checks').then((r) => r.json())]);
+      showHealth(all, checks);
+      showChecks(checks);
       const items = sinceOpened(all, openedAt);
       list.replaceChildren(...(items.length ? items : [null]).map((it) => {
         const li = document.createElement('li');

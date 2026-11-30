@@ -1,16 +1,19 @@
 import type { Env } from '../src/github'
 
-export function fakeKV(): KVNamespace & { store: Map<string, string> } {
-  const store = new Map<string, string>()
+export function fakeKV(): KVNamespace & { store: Map<string, unknown> } {
+  const store = new Map<string, unknown>()
   return {
     store,
     async get(key: string) {
       return store.get(key) ?? null
     },
-    async put(key: string, value: string) {
+    async put(key: string, value: unknown) {
       store.set(key, value)
     },
-  } as unknown as KVNamespace & { store: Map<string, string> }
+    async delete(key: string) {
+      store.delete(key)
+    },
+  } as unknown as KVNamespace & { store: Map<string, unknown> }
 }
 
 export function makeEnv(overrides: Partial<Env> = {}): Env & { SHOP: ReturnType<typeof fakeKV> } {

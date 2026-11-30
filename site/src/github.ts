@@ -3,6 +3,7 @@ export interface Env {
   GITHUB_REPO: string
   GITHUB_DISPATCH_ENABLED: string
   GITHUB_TOKEN?: string
+  REPORT_TOKEN?: string
 }
 
 export interface ActivityItem {
@@ -23,10 +24,10 @@ function headers(env: Env): Record<string, string> {
   }
 }
 
-export async function triggerRepair(env: Env, reason: string): Promise<boolean> {
+export async function triggerCheck(env: Env, reason: string): Promise<boolean> {
   if (env.GITHUB_DISPATCH_ENABLED !== 'true' || !env.GITHUB_TOKEN) return false
   try {
-    const res = await fetch(`${API}/repos/${env.GITHUB_REPO}/actions/workflows/repair.yml/dispatches`, {
+    const res = await fetch(`${API}/repos/${env.GITHUB_REPO}/actions/workflows/health.yml/dispatches`, {
       method: 'POST',
       headers: { ...headers(env), 'Content-Type': 'application/json' },
       body: JSON.stringify({ ref: 'main', inputs: { reason } }),
@@ -51,7 +52,7 @@ async function getJson<T>(env: Env, path: string): Promise<T> {
 export async function fetchActivity(env: Env): Promise<ActivityItem[]> {
   try {
     const [runs, issues] = await Promise.all([
-      getJson<{ workflow_runs: RunJson[] }>(env, '/actions/workflows/repair.yml/runs?per_page=5'),
+      getJson<{ workflow_runs: RunJson[] }>(env, '/actions/runs?per_page=10'),
       getJson<IssueJson[]>(env, '/issues?state=all&per_page=30'),
     ])
     const own = issues.filter((i) => i.user?.login === WORKFLOW_AUTHOR).slice(0, 5)

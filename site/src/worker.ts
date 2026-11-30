@@ -1,4 +1,5 @@
-import { fetchActivity, triggerRepair, type ActivityItem, type Env } from './github'
+import { fetchActivity, triggerCheck, type ActivityItem, type Env } from './github'
+import { listChecks, receiveCheck, screenshot } from './checks'
 import { renderPage } from './render'
 import { DEFAULT_STATE, NoOpMutationError, applyMutation, isButtonKey, isMutation, type ShopState } from './state'
 
@@ -33,7 +34,7 @@ async function readSabotage(req: Request) {
 async function saveAndDispatch(env: Env, state: ShopState): Promise<Response> {
   await save(env, state)
   const at = Date.now()
-  const dispatched = await triggerRepair(env, state.lastChange ?? 'sabotage')
+  const dispatched = await triggerCheck(env, state.lastChange ?? 'sabotage')
   return Response.json({ state, dispatched, at })
 }
 
@@ -53,6 +54,8 @@ export default {
   async fetch(req: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
     const { pathname } = new URL(req.url)
     const route = `${req.method} ${pathname}`
+    const shot = req.method === 'GET' ? pathname.match(/^\/api\/checks\/([a-z0-9-]{1,40})\.png$/) : null
+    if (shot) return screenshot(env, shot[1])
 
     switch (route) {
       case 'GET /':
@@ -63,6 +66,10 @@ export default {
         return Response.json(await load(env), { headers: { 'Cache-Control': 'no-store' } })
       case 'GET /api/activity':
         return activity(env)
+      case 'GET /api/checks':
+        return listChecks(env)
+      case 'POST /api/checks':
+        return receiveCheck(req, env)
       case 'POST /api/sabotage': {
         const input = await readSabotage(req)
         if (!input) return error(400, 'Expected exactly { button, mutation } from the menu')

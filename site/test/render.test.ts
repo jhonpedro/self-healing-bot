@@ -66,7 +66,7 @@ describe('renderPage', () => {
   })
 
   it('links to the repair workflow on GitHub', () => {
-    expect(render(DEFAULT_STATE)).toContain(`https://github.com/${REPO}/actions/workflows/repair.yml`)
+    expect(render(DEFAULT_STATE)).toContain(`https://github.com/${REPO}/actions`)
   })
 
   it('offers every button and mutation in the sabotage panel', () => {

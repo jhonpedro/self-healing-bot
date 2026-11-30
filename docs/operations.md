@@ -14,6 +14,7 @@ your PATH. Repository: `jhonpedro/self-healing-bot`.
 | Secret | Where | Used by |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | GitHub: Settings > Secrets and variables > Actions | The agent step of `repair.yml` |
+| `REPORT_TOKEN` | Both: GitHub repository secret **and** Worker secret, same value | Workflows sending check reports to `POST /api/checks`. Without it, checks still run and repairs still happen, but the page shows no reports. |
 | `GITHUB_TOKEN` | Cloudflare: Workers & Pages > `self-healing-bot` > Settings > Variables and Secrets (type Secret) | The Worker, to start the workflow and read the activity feed |
 
 The Worker's `GITHUB_TOKEN` is a fine-grained personal access token. It
@@ -27,7 +28,14 @@ issues, and merge.
 
 Set secrets in the dashboards, not through a non-interactive terminal.
 `wrangler secret put` without a TTY reads from stdin. With empty stdin it
-silently stores an empty secret.
+silently stores an empty secret. Piping a file in works:
+
+```sh
+openssl rand -hex 32 > tmp/report-token
+gh secret set REPORT_TOKEN --repo jhonpedro/self-healing-bot < tmp/report-token
+npx wrangler secret put REPORT_TOKEN -c site/wrangler.toml < tmp/report-token
+rm tmp/report-token
+```
 
 ## Variables
 
@@ -74,26 +82,27 @@ curl -s https://self-healing-bot.jhonpedro.com/api/state
 The last command doesn't show the flag. To see it, sabotage the shop: the
 response's `dispatched` field says whether a run was started.
 
-With dispatch off, the 30 minute cron still repairs the bot. It just
-reacts later.
+With dispatch off, the 30 minute health check still catches breakage and
+starts repairs. It just reacts later.
 
 ## Testing end to end
 
-1. **Healthy shop, no agent.** Run `gh workflow run repair.yml --repo
-   jhonpedro/self-healing-bot`. The run should be green after "Run the bot",
-   and the agent steps should be skipped.
+1. **Healthy shop, no agent.** Run `gh workflow run health.yml --repo
+   jhonpedro/self-healing-bot`. The run should be green, and a passing check
+   with a screenshot should appear in Bot health.
 2. **Fixable sabotage.** Open the shop, pick `checkout` + `rename-id`, and
-   press "Break it". With dispatch on, a run named `repair: checkout:
-   rename-id → ...` starts within seconds and shows up under "Recent
-   activity". Expect a `bot-fix` PR that changes only `bot/`. With
-   `AUTO_MERGE=true` it is merged right away.
+   press "Break it". With dispatch on, a `check: checkout: rename-id → ...`
+   run starts within seconds. It reports "Step 3 of 4: button not found."
+   with a screenshot, then starts a `repair: ...` run. Expect a `bot-fix`
+   PR that changes only `bot/`, and a passing check "after the repair". With
+   `AUTO_MERGE=true` the PR is merged right away.
 3. **Harder sabotage.** Try `change-tag` (a `div` has no button role) or
    `rename-text` on a button the bot finds by its text.
 4. **Impossible flow.** `remove` any button. Expect a failed run and a
    `bot-broken` issue. Press "Reset shop": the next run passes and closes
    the issue.
 
-Each run uploads the bot's trace as an artifact (`repair-<run id>`). Open it
+Each run uploads the bot's trace as an artifact (`health-<run id>` or `repair-<run id>`). Open it
 with `npx playwright show-trace`.
 
 ## Troubleshooting
@@ -103,14 +112,16 @@ with `npx playwright show-trace`.
 | Sabotage response has `"dispatched": false` | Dispatch is off, the Worker token is missing, empty or expired, or the token lacks Actions write |
 | "Recent activity" stays on "Nothing yet." | The token can't read Actions or Issues, or no run has happened yet |
 | A run fails at "Ask the agent" | `ANTHROPIC_API_KEY` is missing or out of credit |
+| "Report the result to the shop" prints `HTTP 401` | `REPORT_TOKEN` is missing on one side, or the two values differ |
+| No checks show up, but runs do | Same as above, or KV hasn't caught up yet (up to a minute) |
 | A run fails at "Open a fix PR" with a permissions error | The "Allow GitHub Actions to create and approve pull requests" setting is off |
-| A scheduled run fails with "Skipping the agent" | A `bot-fix` PR or a `bot-broken` issue is open. Merge or close it, or sabotage or reset the shop to trigger a dispatched run. |
+| A scheduled health check fails and says "Not starting another repair" | A `bot-fix` PR or a `bot-broken` issue is open. Merge or close it, or sabotage or reset the shop to trigger a dispatched run. |
 | The bot fails locally against the live shop | `SHOP_URL` is unset or empty, so the bot targets `localhost:8787` |
 
 ## Costs
 
-- **The scheduled run.** It happens every 30 minutes and costs GitHub
-  Actions minutes only. The agent runs only when the bot fails.
+- **The scheduled health check.** It happens every 30 minutes and costs
+  GitHub Actions minutes only. The agent runs only when the bot fails.
 - **Each agent run.** It costs one headless Claude Code session (Sonnet),
   capped by the job's 20 minute timeout.
 - **The Worker and KV.** They fit the Cloudflare free tier for demo traffic.

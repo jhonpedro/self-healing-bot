@@ -16,7 +16,7 @@ const post = (env: ReturnType<typeof makeEnv>, path: string, body?: unknown) =>
     ctx,
   )
 const saved = (env: ReturnType<typeof makeEnv>): ShopState | null => {
-  const raw = env.SHOP.store.get('shop-state')
+  const raw = env.SHOP.store.get('shop-state') as string | undefined
   return raw ? JSON.parse(raw) : null
 }
 
@@ -96,7 +96,7 @@ describe('POST /api/sabotage', () => {
     expect(saved(env)?.version).toBe(3)
   })
 
-  it('dispatches the repair workflow when the flag is on', async () => {
+  it('dispatches the health check when the flag is on', async () => {
     const fetchSpy = vi.fn(async () => new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', fetchSpy)
     const env = makeEnv({ GITHUB_DISPATCH_ENABLED: 'true', GITHUB_TOKEN: 'tok' })
@@ -104,7 +104,7 @@ describe('POST /api/sabotage', () => {
     const body = (await res.json()) as { dispatched: boolean; state: ShopState }
     expect(body.dispatched).toBe(true)
     const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit]
-    expect(url).toBe('https://api.github.com/repos/jhonpedro/self-healing-bot/actions/workflows/repair.yml/dispatches')
+    expect(url).toBe('https://api.github.com/repos/jhonpedro/self-healing-bot/actions/workflows/health.yml/dispatches')
     expect(JSON.parse(init.body as string)).toEqual({ ref: 'main', inputs: { reason: body.state.lastChange } })
   })
 

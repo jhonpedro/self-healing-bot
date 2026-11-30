@@ -1,0 +1,91 @@
+name: health
+run-name: "check: ${{ inputs.reason || 'scheduled check' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: What changed in the shop
+        required: false
+        default: manual
+  schedule:
+    - cron: '*/30 * * * *'
+
+concurrency:
+  group: health
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SHOP_URL: ${{ vars.SHOP_URL }}
+      REASON: ${{ inputs.reason || 'scheduled check' }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run the bot
+        id: bot
+        continue-on-error: true
+        run: |
+          mkdir -p tmp
+          npx playwright test -c scripts/health.config.ts
+
+      - name: Report the result to the shop
+        if: always()
+        env:
+          REPORT_TOKEN: ${{ secrets.REPORT_TOKEN }}
+        run: node scripts/report-check.mjs check "health-$GITHUB_RUN_ID"
+
+      - name: Close the open "bot-broken" issue
+        if: steps.bot.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in $(gh issue list --repo "$GITHUB_REPOSITORY" --label bot-broken --state open --json number --jq '.[].number'); do
+            gh issue close "$n" --repo "$GITHUB_REPOSITORY" --comment "The bot works again. Run: $RUN_URL"
+          done
+
+      - name: Start a repair
+        if: steps.bot.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          broken=$(gh issue list --repo "$GITHUB_REPOSITORY" --label bot-broken --state open --json number --jq '.[0].number // empty')
+          pending=$(gh pr list --repo "$GITHUB_REPOSITORY" --label bot-fix --state open --json number --jq '.[0].number // empty')
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ -n "$broken$pending" ]; then
+            echo "The bot is broken and already reported (issue: ${broken:-none}, fix PR: ${pending:-none}). Not starting another repair."
+          else
+            gh workflow run repair.yml --repo "$GITHUB_REPOSITORY" --ref main -f reason="$REASON"
+            echo "The bot is broken. Started a repair."
+          fi
+          exit 1
+
+      - name: Upload the bot's trace
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: health-${{ github.run_id }}
+          path: test-results/
+          if-no-files-found: ignore

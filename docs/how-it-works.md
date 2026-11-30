@@ -4,13 +4,17 @@ The project has three parts:
 
 1. A demo shop that anyone can break.
 2. A browser bot that buys a T-shirt in that shop.
-3. A repair loop where an AI agent fixes the bot when the shop changes under it.
+3. A health check that runs the bot, and a repair loop where an AI agent fixes
+   the bot when the health check finds it broken.
 
 ```
-visitor ──sabotage──▶ Worker (shop + KV) ──workflow_dispatch──▶ GitHub Actions: repair.yml
-                           ▲                                        │
-                           │ Playwright bot runs against the shop   │ bot fails → Claude Code edits bot/
-                           └────────────────────────────────────────┘ → checks → PR (or issue)
+visitor ──sabotage──▶ Worker (shop + KV) ──dispatch──▶ health.yml: run the bot
+                        ▲        ▲                      │ report result + screenshot ──▶ Worker
+                        │        │                      │ bot failed? ──dispatch──▶ repair.yml
+                        │        │                      ▼
+                        │        └── report result ── repair.yml: Claude Code edits bot/
+                        │                               → checks → re-run → PR (or issue)
+                        └── the bot runs against the shop in both workflows
 ```
 
 ## The shop (`site/`)
@@ -34,11 +38,20 @@ The page has three parts:
   and a store page. The tab and the address bar are decoration only
   (`aria-hidden`).
 - **The side panels**:
-  - **Bot health**: one status, worked out from the latest repair run in
-    `site/src/health.ts`: working, broken, repairing, or waiting for a
-    run. After you sabotage or reset the shop, the card shows "Starting a
-    repair run…" until a run newer than your change appears. If dispatch is
-    off, it says the 30 minute check will catch the change instead.
+  - **Bot health**: one status, worked out in `site/src/health.ts` from the
+    latest run and the latest check report: working, broken (with what
+    failed), health check running, agent repairing, or waiting for a run.
+    After you sabotage or reset the shop, the card shows "Starting a health
+    check…" until a run newer than your change appears. If dispatch is off,
+    it says the 30 minute check will catch the change instead.
+
+    Below the status is the list of checks since you opened the page. Each
+    one shows pass or fail, whether it was a health check or the check after
+    a repair, a short error such as "Step 2 of 4: button not found.", the
+    screenshot the bot took (click it for full size) and a link to the logs.
+    Hover over the error to see the exact locator the bot waited for. The
+    locator stays out of the visible text on purpose: it often contains
+    button words, and this text sits on the same page the bot searches.
   - **Sabotage**: the menu. "Break it" and "Reset shop" show a spinner and
     stay disabled until the request finishes, so one click is one change.
   - **Activity since you opened this page**: runs, PRs and issues newer than
@@ -94,9 +107,17 @@ default state.
 | `GET /api/activity` | The latest repair runs, plus the PRs and issues opened by the workflow. Cached in memory for 10 seconds per isolate. |
 | `POST /api/sabotage` | Body `{"button": "...", "mutation": "..."}` with exactly those two keys. 400 if invalid, 409 if it would change nothing. Returns `{ state, dispatched, at }`, where `at` is the server time of the change. |
 | `POST /api/reset` | Back to the default shop |
+| `POST /api/checks` | A check report from a workflow, authorized with `Authorization: Bearer <REPORT_TOKEN>`. Validated, then stored with its screenshot. 401 without the token, 400 if malformed. |
+| `GET /api/checks` | The last 10 check reports, newest first |
+| `GET /api/checks/<id>.png` | The screenshot of one check |
+
+Check reports live in KV: the list under `checks`, each screenshot under
+`shot:<id>`. Only the last 10 are kept, and older screenshots are deleted.
+KV reads can lag behind writes by up to a minute at some edge locations,
+so a fresh report can take a moment to show up.
 
 After every sabotage and every reset, the Worker calls the GitHub API to
-start the repair workflow. It does this only when `GITHUB_DISPATCH_ENABLED`
+start the health check workflow. It does this only when `GITHUB_DISPATCH_ENABLED`
 is `"true"` and a `GITHUB_TOKEN` secret is set. The response says whether
 the dispatch went through.
 
@@ -119,13 +140,37 @@ Each action times out after 5 seconds, so a broken run fails fast.
 
 The bot on `main` is the production bot. Merging a fix PR is the deploy.
 
-## The repair loop (`.github/workflows/repair.yml`)
+## The health check (`.github/workflows/health.yml`)
 
 ### Triggers
 
 - A sabotage or a reset in the shop, through `workflow_dispatch` from the Worker.
 - Every 30 minutes, on a cron.
-- By hand, from the Actions tab or with `gh workflow run repair.yml`.
+- By hand: `gh workflow run health.yml`.
+
+### Steps
+
+1. **Run the bot** with `scripts/health.config.ts`. This config lives
+   outside `bot/`, so the agent can't change how the bot is judged. It
+   always takes a screenshot and writes a JSON report.
+2. **Report the result to the shop.** `scripts/report-check.mjs` turns the
+   JSON report into a short message, then posts it to `/api/checks` along
+   with the screenshot. A click that timed out becomes "Step N of 4: button
+   not found.", where N is the position of the failing `.click(` line in
+   the bot. A failed final assertion becomes "Final check: the purchase was
+   not completed." Anything else keeps the first line of the error.
+3. **If the bot passed**, close any open `bot-broken` issue.
+4. **If the bot failed**, start `repair.yml` with the same reason and mark
+   the run as failed. On scheduled runs, if a `bot-broken` issue or a
+   `bot-fix` PR is already open, it doesn't start a repair. A known
+   problem shouldn't cost agent tokens every 30 minutes.
+
+## The repair loop (`.github/workflows/repair.yml`)
+
+### Triggers
+
+- The health check, when the bot fails.
+- By hand: `gh workflow run repair.yml`.
 
 Only one repair runs at a time (concurrency group `repair`). GitHub keeps
 at most one more run waiting behind it. Every run checks out the latest
@@ -134,20 +179,18 @@ another one therefore starts from the bot the previous run just merged.
 
 ### Steps
 
-1. **Run the bot.** If it passes, close any open `bot-broken` issue and stop.
-2. **Gate.** On scheduled runs, if a `bot-broken` issue or a `bot-fix` PR is
-   already open, skip the agent and fail the run. A known problem shouldn't
-   cost tokens every 30 minutes. Dispatched and manual runs always go on.
-3. **Prepare the evidence.** Save the live page HTML to `tmp/page.html`.
+1. **Run the bot.** If it passes (for example, the shop was reset in the
+   meantime), close any open `bot-broken` issue and stop.
+2. **Prepare the evidence.** Save the live page HTML to `tmp/page.html`.
    The bot's output is already in `tmp/bot-output.txt`, and the trace and
    screenshot are in `test-results/`. Then delete `site/` and `docs/` from
    the checkout. The agent has to work from what the page shows, not from
    the shop's source, which lists every possible sabotage.
-4. **Ask the agent.** Claude Code runs headless (`claude -p`) with the
+3. **Ask the agent.** Claude Code runs headless (`claude -p`) with the
    prompt in `scripts/repair-prompt.md`. Its tools are limited to
    reading, editing, searching and `npm run bot`. The Anthropic key exists
    only in this step.
-5. **Keep only the bot change and check it.**
+4. **Keep only the bot change and check it.**
    - Save the agent's diff under `bot/` as a patch.
    - Reset the checkout to the commit, delete git hooks and re-apply only
      the patch.
@@ -159,8 +202,9 @@ another one therefore starts from the bot the previous run just merged.
      skipped or soft tests, `data-n` or `#toolbar` selectors, or a changed
      final assertion.
    - A rejected change is reverted, and the reason is appended to the summary.
-6. **Re-run the bot.**
-7. **Outcome.**
+5. **Re-run the bot** with the health config, and report the result to the
+   shop as a check "after the repair", with its screenshot.
+6. **Outcome.**
    - If the bot passes and `bot/` changed, open a `bot-fix` PR on a branch
      `fix/run-<id>`, with the agent's summary as the body. Older open
      `bot-fix` PRs are closed as superseded. When the `AUTO_MERGE`
@@ -168,7 +212,7 @@ another one therefore starts from the bot the previous run just merged.
    - If the bot passes and nothing changed, the shop was probably reset. Nothing to do.
    - If the bot still fails, open a `bot-broken` issue, or comment on the open
      one, and fail the run.
-8. **Upload `test-results/`** as an artifact.
+7. **Upload `test-results/`** as an artifact.
 
 ### Why the safety steps exist
 
@@ -189,7 +233,7 @@ untrusted:
 
 | Flag | Where | Default | Effect |
 |---|---|---|---|
-| `GITHUB_DISPATCH_ENABLED` | Worker variable | `false` in `site/wrangler.toml` | Sabotage and reset start the repair workflow |
+| `GITHUB_DISPATCH_ENABLED` | Worker variable | `false` in `site/wrangler.toml` | Sabotage and reset start the health check |
 | `AUTO_MERGE` | GitHub repository variable | unset | `true` merges fix PRs as soon as they open |
 
 [Operations](operations.md) explains how to flip them.

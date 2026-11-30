@@ -11,6 +11,17 @@ npm test             # unit tests (Vitest)
 npm run typecheck    # tsc --noEmit
 ```
 
+To try check reports locally, put `REPORT_TOKEN=<anything>` in
+`site/.dev.vars` (git-ignored) and restart `npm run dev`. Then run the
+health check and send its report:
+
+```sh
+npx playwright test -c scripts/health.config.ts
+SHOP_URL=http://localhost:8787 REPORT_TOKEN=<anything> \
+  RUN_URL=https://github.com/jhonpedro/self-healing-bot/actions/runs/1 \
+  node scripts/report-check.mjs check health-1
+```
+
 To break the local shop without the page:
 
 ```sh
@@ -31,15 +42,19 @@ scripts/repair-prompt.md)"` with the same `--allowedTools` as in
 |---|---|
 | `site/src/state.ts` | The shop state, the sabotage menu and `applyMutation` |
 | `site/src/render.ts` | The HTML page: header, shop window, screens, health, sabotage and activity panels |
-| `site/src/health.ts` | Pure functions the page inlines: bot health from the latest run, and the activity filter |
+| `site/src/health.ts` | Pure functions the page inlines: bot health from runs and check reports, and the "since you opened" filter |
+| `site/src/checks.ts` | Check reports: receive, list, serve screenshots |
 | `site/src/github.ts` | Workflow dispatch and the activity feed |
 | `site/src/worker.ts` | Routes and the activity cache |
 | `site/test/` | Unit tests for the above, with a fake KV in `helpers.ts` |
 | `site/wrangler.toml` | Worker config: KV binding and variables |
 | `bot/` | The Playwright bot and its config. This is the only folder the agent may change. |
+| `scripts/health.config.ts` | Playwright config used to judge the bot: screenshot and JSON report always on |
+| `scripts/report-check.mjs` | Summarizes the JSON report and posts it to the shop |
 | `scripts/repair-prompt.md` | The agent's instructions |
 | `scripts/check-diff-scope.mjs` | Rejects agent changes outside `bot/` |
 | `scripts/check-bot-integrity.mjs` | Rejects bots that cheat instead of finding the buttons |
+| `.github/workflows/health.yml` | The health check: run the bot, report, start a repair if broken |
 | `.github/workflows/repair.yml` | The repair loop |
 | `docs/` | All documentation |
 
