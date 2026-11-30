@@ -4,7 +4,7 @@ export interface Env {
   GITHUB_REPO: string
   /** "true" to let sabotage trigger the repair workflow. */
   GITHUB_DISPATCH_ENABLED: string
-  /** Fine-grained token for this repo with Actions read/write only. */
+  /** Fine-grained token for this repo: Actions read/write (dispatch, runs) and Issues read (activity feed). */
   GITHUB_TOKEN?: string
 }
 

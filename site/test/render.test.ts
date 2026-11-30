@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { renderPage } from '../src/render'
+import { SCREENS, STEP_MESSAGES, renderPage } from '../src/render'
 import { DEFAULT_STATE, applyMutation, type ShopState } from '../src/state'
 
 const REPO = 'jhonpedro/self-healing-bot'
@@ -72,6 +72,31 @@ describe('renderPage', () => {
 
   it('offers every button and mutation in the sabotage panel', () => {
     const html = render(DEFAULT_STATE)
-    for (const v of ['addToCart', 'confirm', 'rename-text', 'shuffle', 'remove']) expect(html).toContain(`value="${v}"`)
+    for (const v of ['addToCart', 'confirm', 'rename-text', 'wrap', 'remove']) expect(html).toContain(`value="${v}"`)
+  })
+})
+
+describe('shop screens', () => {
+  // Words a repaired bot may search for with getByText; screen copy must not collide with them.
+  const BUTTON_WORDS = /\b(add|cart|bag|basket|buy|item|items|checkout|pay|payment|confirm|order|purchase|finish|submit|continue|proceed|next|done)\b/i
+  const text = (html: string) => html.replace(/<[^>]*>/g, ' ')
+
+  it('has a screen for the start and for each of the four steps', () => {
+    expect(SCREENS).toHaveLength(5)
+  })
+
+  it('never uses a button wording in screen text, titles or paths', () => {
+    for (const s of SCREENS) {
+      expect(text(s.html)).not.toMatch(BUTTON_WORDS)
+      expect(s.title).not.toMatch(BUTTON_WORDS)
+      expect(s.path).not.toMatch(BUTTON_WORDS)
+    }
+    for (const m of STEP_MESSAGES) expect(m).not.toMatch(BUTTON_WORDS)
+  })
+
+  it('renders the first screen and ships the others to the page', () => {
+    const html = render(DEFAULT_STATE)
+    expect(html).toContain(SCREENS[0].html)
+    expect(html).toContain(JSON.stringify(SCREENS.map((s) => s.html)))
   })
 })

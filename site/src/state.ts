@@ -1,7 +1,7 @@
 export const BUTTON_KEYS = ['addToCart', 'viewCart', 'checkout', 'confirm'] as const
 export type ButtonKey = (typeof BUTTON_KEYS)[number]
 
-export const MUTATIONS = ['rename-id', 'rename-class', 'rename-text', 'change-tag', 'wrap', 'shuffle', 'remove'] as const
+export const MUTATIONS = ['rename-id', 'rename-class', 'rename-text', 'change-tag', 'wrap', 'remove'] as const
 export type Mutation = (typeof MUTATIONS)[number]
 
 export type Tag = 'button' | 'a' | 'div'
@@ -60,22 +60,6 @@ function pickDifferent<T>(options: readonly T[], current: T, rand: () => number)
   return candidates[Math.min(Math.floor(rand() * candidates.length), candidates.length - 1)]
 }
 
-function permutations<T>(items: T[]): T[][] {
-  if (items.length <= 1) return [items]
-  return items.flatMap((item, i) =>
-    permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [item, ...rest]),
-  )
-}
-
-function shuffled(state: ShopState, rand: () => number): ButtonKey[] {
-  const visible = (order: ButtonKey[]) => order.filter((k) => !state.buttons[k].hidden).join()
-  if (state.order.filter((k) => !state.buttons[k].hidden).length < 2) {
-    throw new NoOpMutationError('Need at least two visible buttons to shuffle')
-  }
-  const candidates = permutations(state.order).filter((p) => visible(p) !== visible(state.order))
-  return candidates[Math.min(Math.floor(rand() * candidates.length), candidates.length - 1)]
-}
-
 /** Returns a new state with one sabotage applied. Never mutates `state`. */
 export function applyMutation(
   state: ShopState,
@@ -85,7 +69,7 @@ export function applyMutation(
 ): ShopState {
   const next = structuredClone(state)
   const b = next.buttons[key]
-  if (b.hidden && mutation !== 'shuffle') throw new NoOpMutationError(`${key} is already gone`)
+  if (b.hidden) throw new NoOpMutationError(`${key} is already gone`)
 
   let change: string
   switch (mutation) {
@@ -110,11 +94,6 @@ export function applyMutation(
       b.hidden = true
       change = 'hidden'
       break
-    case 'shuffle':
-      next.order = shuffled(state, rand)
-      next.version += 1
-      next.lastChange = `order: shuffle → ${next.order.join(', ')}`
-      return next
   }
   next.version += 1
   next.lastChange = `${key}: ${mutation} → ${change}`

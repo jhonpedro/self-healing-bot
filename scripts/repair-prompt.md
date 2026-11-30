@@ -4,8 +4,9 @@ The Playwright bot in `bot/` buys a T-shirt in a demo shop: it clicks
 "add to cart", "view cart", "checkout" and "confirm order", then expects the
 status line to say `Order #<number> confirmed`. Visitors sabotage the live
 shop on purpose (they rename ids, classes and button texts, change tags,
-wrap buttons in extra elements, reorder or remove buttons), and the bot just
-failed against it.
+wrap buttons in extra elements, or remove buttons), and the bot just failed
+against it. Only the current step's button is on screen; the next one
+appears after each click.
 
 Evidence:
 - Bot failure output: `tmp/bot-output.txt`

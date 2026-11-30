@@ -49,10 +49,8 @@ describe('applyMutation', () => {
     expect(applyMutation(s, 'confirm', 'rename-text', rand).buttons.confirm.text).not.toBe(s.buttons.confirm.text)
   })
 
-  it.each(RANDS.map((r, i) => [i, r] as const))('shuffle returns a different permutation (rand #%i)', (_i, rand) => {
-    const next = applyMutation(DEFAULT_STATE, 'addToCart', 'shuffle', rand)
-    expect(next.order).not.toEqual(DEFAULT_STATE.order)
-    expect([...next.order].sort()).toEqual([...BUTTON_KEYS].sort())
+  it('no longer offers shuffle: the shop shows one button at a time', () => {
+    expect(isMutation('shuffle')).toBe(false)
   })
 
   it('wraps up to 3 times, then refuses', () => {
@@ -68,12 +66,6 @@ describe('applyMutation', () => {
     expect(s.buttons.checkout.hidden).toBe(true)
     expect(() => applyMutation(s, 'checkout', 'remove')).toThrow(NoOpMutationError)
     expect(() => applyMutation(s, 'checkout', 'rename-text')).toThrow(NoOpMutationError)
-  })
-
-  it('refuses shuffle when fewer than 2 buttons are visible', () => {
-    let s = DEFAULT_STATE
-    for (const k of ['addToCart', 'viewCart', 'checkout'] as const) s = applyMutation(s, k, 'remove')
-    expect(() => applyMutation(s, 'confirm', 'shuffle')).toThrow(NoOpMutationError)
   })
 })
 

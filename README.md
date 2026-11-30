@@ -2,7 +2,8 @@
 
 A Playwright bot buys a T-shirt in a tiny demo shop. Anyone can sabotage the
 shop live: rename a button's id, class or text, turn it into a link or a
-plain `div`, wrap it in extra elements, reorder the buttons or remove one.
+plain `div`, wrap it in extra elements or remove it. Like a real shop, each
+step shows a new screen with only the next button on it.
 When the bot breaks, an AI agent (Claude Code, running in GitHub Actions)
 figures out what changed, fixes the bot and opens a pull request. If the
 bot can't be fixed from the page, it opens an issue instead.
@@ -60,7 +61,7 @@ curl -X POST localhost:8787/api/reset
 1. `npx wrangler kv namespace create SHOP` and put the id in `site/wrangler.toml`.
 2. Set `GITHUB_REPO` in `site/wrangler.toml` and run `npm run deploy`.
 3. Create a fine-grained GitHub token for this repository only, with
-   **Actions: read and write**, then `npx wrangler secret put GITHUB_TOKEN -c site/wrangler.toml`.
+   **Actions: read and write** and **Issues: read-only**, then `npx wrangler secret put GITHUB_TOKEN -c site/wrangler.toml`.
 4. In the repository settings:
    - secret `ANTHROPIC_API_KEY`
    - variable `SHOP_URL` (the Worker's URL)
