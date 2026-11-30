@@ -7,7 +7,7 @@ an AI agent (Claude Code, running in GitHub Actions) works out what changed,
 fixes the bot and opens a pull request. If the bot can't be fixed from the
 page, the agent opens an issue instead.
 
-Try it: https://self-healing-bot.ipo-promos.workers.dev
+Try it: https://self-healing-bot.jhonpedro.com
 
 This project was vibe coded.
 

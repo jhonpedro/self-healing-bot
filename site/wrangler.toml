@@ -1,6 +1,9 @@
 name = "self-healing-bot"
 main = "src/worker.ts"
 compatibility_date = "2026-11-29"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "self-healing-bot.jhonpedro.com", custom_domain = true }]
 
 [[kv_namespaces]]
 binding = "SHOP"

@@ -5,7 +5,7 @@ your PATH. Repository: `jhonpedro/self-healing-bot`.
 
 ## The live demo
 
-- Shop: https://self-healing-bot.ipo-promos.workers.dev
+- Shop: https://self-healing-bot.jhonpedro.com
 - Repair runs: https://github.com/jhonpedro/self-healing-bot/actions/workflows/repair.yml
 - KV namespace `SHOP`: `d2a853e17f404914ba6228562e1fabc1`
 
@@ -68,7 +68,7 @@ Check the current values:
 
 ```sh
 gh variable list --repo jhonpedro/self-healing-bot
-curl -s https://self-healing-bot.ipo-promos.workers.dev/api/state
+curl -s https://self-healing-bot.jhonpedro.com/api/state
 ```
 
 The last command doesn't show the flag. To see it, sabotage the shop: the
