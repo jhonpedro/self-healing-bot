@@ -51,6 +51,23 @@ General > "Allow GitHub Actions to create and approve pull requests".
 
 ## Turning the demo on and off
 
+**Current state: off.** Since 2026-11-29, both workflows are disabled,
+`GITHUB_DISPATCH_ENABLED` is `false` and `AUTO_MERGE` is `false`. To turn
+the demo back on, do all three:
+
+```sh
+gh workflow enable health.yml --repo jhonpedro/self-healing-bot
+gh workflow enable repair.yml --repo jhonpedro/self-healing-bot
+npx wrangler deploy -c site/wrangler.toml --var GITHUB_DISPATCH_ENABLED:true
+```
+
+Then set `AUTO_MERGE` if you want fixes merged automatically, and remove the
+"off" note from the README. To turn it off again, disable the two
+workflows, run `npm run deploy` and set `AUTO_MERGE` to `false`.
+
+A disabled workflow doesn't run at all: no 30 minute check, no dispatch
+from the shop, no manual runs.
+
 `site/wrangler.toml` keeps `GITHUB_DISPATCH_ENABLED = "false"`, and every
 plain deploy resets the Worker to that value. To turn dispatch on, override
 the variable in a single deploy:
